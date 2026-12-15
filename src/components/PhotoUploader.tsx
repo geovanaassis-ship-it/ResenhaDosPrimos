@@ -2,8 +2,7 @@
 
 import { useRef, useState } from "react";
 import { ImagePlus } from "lucide-react";
-import { createClient } from "@supabase/supabase-js";
-import { createUploadTarget, registerPhoto } from "@/app/actions";
+import { uploadPhoto } from "@/app/actions";
 import type { Option } from "@/lib/entities";
 
 /** Reduz fotos grandes de celular (máx. 2000px, JPEG) antes do envio. */
@@ -25,8 +24,8 @@ async function shrink(file: File): Promise<Blob> {
 }
 
 /**
- * Envio de fotos: o servidor (após conferir a sessão da administradora) gera uma
- * URL assinada e o arquivo vai direto para o Supabase Storage.
+ * Envio de fotos: cada imagem é reduzida no navegador e enviada ao servidor, que
+ * confere a sessão da administradora e grava o arquivo no Vercel Blob.
  */
 export function PhotoUploader({
   target, albums,
@@ -40,21 +39,20 @@ export function PhotoUploader({
   async function handleFiles(files: FileList | null) {
     if (!files?.length) return;
     setError(null);
-    const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
-      auth: { persistSession: false },
-    });
     const list = Array.from(files);
     try {
       for (let i = 0; i < list.length; i++) {
         setBusy(`Enviando ${i + 1} de ${list.length}…`);
         const blob = await shrink(list[i]);
         const type = blob.type || list[i].type;
-        const t = await createUploadTarget(target === "property_photos" ? "chacara" : "galeria", type);
-        if (!t.ok || !t.path || !t.token) throw new Error(t.error ?? "Falha ao preparar o envio.");
-        const up = await supabase.storage.from("fotos").uploadToSignedUrl(t.path, t.token, blob, { contentType: type });
-        if (up.error) throw new Error(up.error.message);
-        const reg = await registerPhoto(target, { path: t.path, albumId: albumId || null, takenOn: takenOn || null });
-        if (!reg.ok) throw new Error(reg.error);
+        const name = list[i].name.replace(/\.[^.]+$/, "") + (type === "image/jpeg" ? ".jpg" : "");
+        const fd = new FormData();
+        fd.set("target", target);
+        fd.set("file", new File([blob], name || "foto", { type }));
+        fd.set("albumId", albumId);
+        fd.set("takenOn", takenOn);
+        const res = await uploadPhoto(fd);
+        if (!res.ok) throw new Error(res.error);
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));

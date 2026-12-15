@@ -1,26 +1,50 @@
 import "server-only";
 import { cookies } from "next/headers";
 import { SignJWT, jwtVerify } from "jose";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { verifyPassword } from "./password";
 
 /**
  * Autenticação da administradora — tudo no servidor.
- * - A senha é comparada com ADMIN_PASSWORD_HASH (hash scrypt, nunca a senha em texto).
- * - Em caso de sucesso, gravamos um cookie HttpOnly assinado (JWT HS256) com ADMIN_SESSION_SECRET.
+ * - A senha fica numa variável de ambiente do servidor (nunca no código):
+ *   ADMIN_PASSWORD (marcada como "Sensitive" na Vercel) ou ADMIN_PASSWORD_HASH (hash scrypt).
+ * - Em caso de sucesso, gravamos um cookie HttpOnly assinado (JWT HS256).
+ *   A chave de assinatura é ADMIN_SESSION_SECRET ou, se ausente, é derivada da senha e da
+ *   URL secreta do banco (trocar a senha encerra todas as sessões).
  * - Toda operação de escrita chama requireAdmin() antes de tocar no banco.
  */
 
 const COOKIE = "rp_admin";
 const MAX_AGE_SECONDS = 60 * 60 * 24 * 14; // 14 dias
 
+function passwordMaterial(): string | null {
+  return process.env.ADMIN_PASSWORD_HASH?.trim() || process.env.ADMIN_PASSWORD || null;
+}
+
 function secretKey(): Uint8Array {
-  const s = process.env.ADMIN_SESSION_SECRET;
-  if (!s || s.length < 32) throw new Error("ADMIN_SESSION_SECRET ausente ou curto demais (mínimo 32 caracteres).");
-  return new TextEncoder().encode(s);
+  const explicit = process.env.ADMIN_SESSION_SECRET;
+  if (explicit && explicit.length >= 32) return new TextEncoder().encode(explicit);
+  const material = passwordMaterial();
+  const dbUrl = process.env.DATABASE_URL || process.env.POSTGRES_URL;
+  if (!material || !dbUrl) throw new Error("Autenticação não configurada.");
+  return new Uint8Array(createHmac("sha256", dbUrl).update(`resenha-sessao:${material}`).digest());
 }
 
 export function isAuthConfigured(): boolean {
-  return Boolean(process.env.ADMIN_PASSWORD_HASH && (process.env.ADMIN_SESSION_SECRET?.length ?? 0) >= 32);
+  const material = passwordMaterial();
+  if (!material) return false;
+  if (!process.env.ADMIN_PASSWORD_HASH && material.length < 8) return false;
+  return Boolean((process.env.ADMIN_SESSION_SECRET?.length ?? 0) >= 32 || process.env.DATABASE_URL || process.env.POSTGRES_URL);
+}
+
+async function passwordMatches(password: string): Promise<boolean> {
+  const hash = process.env.ADMIN_PASSWORD_HASH?.trim();
+  if (hash) return verifyPassword(password, hash);
+  const plain = process.env.ADMIN_PASSWORD ?? "";
+  // Compara resumos de tamanho fixo em tempo constante.
+  const a = createHash("sha256").update(password).digest();
+  const b = createHash("sha256").update(plain).digest();
+  return plain.length > 0 && timingSafeEqual(a, b);
 }
 
 // Limite simples de tentativas por instância do servidor (proteção contra força bruta).
@@ -32,7 +56,7 @@ export async function checkPassword(password: string, clientKey: string): Promis
   const entry = attempts.get(clientKey);
   if (entry && entry.count >= 5 && entry.until > now) return "blocked";
 
-  const ok = await verifyPassword(password, process.env.ADMIN_PASSWORD_HASH as string);
+  const ok = await passwordMatches(password);
   if (ok) {
     attempts.delete(clientKey);
     return "ok";

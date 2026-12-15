@@ -3,7 +3,7 @@ import { Bricolage_Grotesque, Figtree } from "next/font/google";
 import "./globals.css";
 import { Nav } from "@/components/Nav";
 import { isAdmin } from "@/lib/auth";
-import { isSupabaseConfigured } from "@/lib/supabase/server";
+import { isDatabaseConfigured } from "@/lib/db";
 import { getSettings } from "@/lib/data";
 
 const heading = Bricolage_Grotesque({ subsets: ["latin"], variable: "--font-heading", weight: ["600", "700", "800"] });
@@ -25,7 +25,7 @@ export const viewport: Viewport = {
 };
 
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  const configured = isSupabaseConfigured();
+  const configured = isDatabaseConfigured();
   const admin = configured ? await isAdmin() : false;
   let tripName = "Resenha dos Primos";
   if (configured) {
@@ -60,9 +60,8 @@ function SetupNotice() {
     <div className="card max-w-2xl">
       <h1 className="text-2xl font-bold text-sage-dark">Falta conectar o banco de dados</h1>
       <p className="mt-3 text-ink-soft">
-        Configure as variáveis <code>NEXT_PUBLIC_SUPABASE_URL</code>, <code>NEXT_PUBLIC_SUPABASE_ANON_KEY</code>,{" "}
-        <code>SUPABASE_SERVICE_ROLE_KEY</code>, <code>ADMIN_PASSWORD_HASH</code> e <code>ADMIN_SESSION_SECRET</code>.
-        O passo a passo está no arquivo README.md do projeto.
+        No painel da Vercel, abra o projeto, vá em <strong>Storage</strong>, crie um banco <strong>Neon (Postgres)</strong> e
+        conecte-o a este projeto. Depois faça um novo deploy. O passo a passo está no README do projeto.
       </p>
     </div>
   );
