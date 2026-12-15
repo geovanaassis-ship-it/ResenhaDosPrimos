@@ -3,7 +3,7 @@
 Site da viagem e reunião da família (13 a 15 de novembro de 2027). A família acessa por um único link, sem login.
 Só a administradora edita, depois de entrar com a senha.
 
-**Tecnologia:** Next.js 16 (App Router) + TypeScript + Tailwind CSS 4 + Supabase (Postgres + Storage), hospedado na Vercel.
+**Tecnologia:** Next.js 16 (App Router) + TypeScript + Tailwind CSS 4 + Postgres (Neon, pelo Marketplace da Vercel) + Vercel Blob (fotos), tudo hospedado na Vercel.
 
 ---
 
@@ -30,62 +30,65 @@ Só a administradora edita, depois de entrar com a senha.
 - Os pagamentos quitam as parcelas em ordem (1ª, 2ª…). Uma parcela vencida e não quitada aparece como **atrasada**.
 - Os vencimentos são mensais a partir da data configurada em *Administração* (padrão: 10/01/2027).
 - O valor de cada participante vem do cenário dele. Se ele não tiver cenário, vem do **cenário oficial**. Também é possível definir um valor manual.
-- Participantes marcados como "não pagante" ficam fora da divisão. A regra para crianças ainda está em aberto, e essa opção serve para isso.
+- Participantes marcados como "não pagante" ficam fora da divisão. A regra para crianças ainda está e### Segurança
 
-### Segurança
-
-- A senha **não fica no código**. O servidor guarda só um *hash* scrypt dela (`ADMIN_PASSWORD_HASH`).
-- Depois do login, o servidor cria um cookie `HttpOnly` assinado (JWT, `ADMIN_SESSION_SECRET`), válido por 14 dias.
-- **Toda** gravação passa por uma Server Action que confere a sessão no servidor (`requireAdmin()`) antes de usar a chave secreta do Supabase.
-- No banco, o RLS (Row Level Security) está ativo em todas as tabelas. A chave pública só consegue **ler**. Inserir, alterar ou excluir com ela é recusado pelo próprio Postgres.
-- Fotos: o navegador só envia arquivos com uma URL assinada gerada pelo servidor depois de conferir a sessão.
+- A senha **não fica no código** nem no navegador. Ela fica só em uma variável de ambiente do servidor na Vercel (`ADMIN_PASSWORD`, marcada como *Sensitive*). Se preferir, guarde apenas um *hash* scrypt dela em `ADMIN_PASSWORD_HASH` (veja abaixo).
+- Depois do login, o servidor cria um cookie `HttpOnly` assinado (JWT), válido por 14 dias. O JavaScript da página não consegue lê-lo.
+- **Toda** gravação (cadastros, pagamentos, fotos, configurações) é uma Server Action que confere a sessão no servidor (`requireAdmin()`) antes de tocar no banco. Uma chamada sem sessão recebe "Acesso negado" e nada é gravado.
+- O banco não tem nenhuma chave pública: só o servidor conhece o endereço de conexão (`DATABASE_URL`), e o navegador nunca fala com o banco diretamente. Todas as consultas usam parâmetros (sem SQL montado com texto do usuário) e os nomes de tabelas e campos passam por uma lista fixa.
+- Fotos: o arquivo vai para o servidor, que confere a sessão, verifica tipo e tamanho (até 4 MB, já reduzido no navegador) e só então grava no Vercel Blob. Ao excluir uma foto, o arquivo também é apagado do Blob.
 - Há limite de 5 tentativas de senha a cada 15 minutos e o site pede aos buscadores para não indexá-lo.
 
-> Os dados financeiros são visíveis para quem tiver o link, como foi pedido (a família acompanha tudo). Não compartilhe o link fora da família.
+> Os dados financeiros são visíveis para quem tiver o link, como foi pedido (a família acompanha tudo). As fotos ficam em endereços públicos, mas difíceis de adivinhar. Não compartilhe o link fora da família.
 
 ---
 
-## Publicação, passo a passo
+## Publicação na Vercel, passo a passo
 
-### 1. Criar o banco no Supabase
+Tudo é feito no painel da Vercel. Não é preciso criar conta em outro serviço nem rodar comandos.
 
-1. Crie uma conta em <https://supabase.com> e clique em **New project**. Escolha a região *South America (São Paulo)*.
-2. No projeto, abra **SQL Editor > New query**.
-3. Copie todo o conteúdo de [`supabase/migrations/0001_schema.sql`](supabase/migrations/0001_schema.sql), cole e clique em **Run**.
-4. Faça o mesmo com [`supabase/seed.sql`](supabase/seed.sql). Ele cria os três cenários, o orçamento inicial (R$ 4.085,00 + R$ 5.000,00), as datas da viagem e o link do anúncio.
-5. Confira em **Storage** se o bucket **`fotos`** foi criado como *public*. Se não aparecer, crie-o manualmente com esse nome e marque *Public bucket*. **Não** crie políticas de escrita: os envios usam URLs assinadas pelo servidor.
-6. Em **Project Settings > API** (ou **API Keys**), copie:
-   - a **Project URL**, que vai em `NEXT_PUBLIC_SUPABASE_URL`;
-   - a chave **anon / publishable**, que vai em `NEXT_PUBLIC_SUPABASE_ANON_KEY`;
-   - a chave **service_role / secret**, que vai em `SUPABASE_SERVICE_ROLE_KEY`. Ela é secreta: nunca a cole em lugar público.
-
-### 2. Criar a senha administrativa
-
-No seu computador, com Node.js 20.9 ou mais recente, dentro da pasta do projeto:
-
-```bash
-npm install
-```
-
-```bash
-npm run hash-password -- "escolha-uma-senha-forte"
-```
-
-O comando mostra duas linhas, `ADMIN_PASSWORD_HASH=...` e `ADMIN_SESSION_SECRET=...`. Guarde as duas.
-A senha em si não é salva em nenhum lugar: se esquecer, gere um novo hash e troque a variável na Vercel.
-
-### 3. Publicar na Vercel
+### 1. Importar o projeto
 
 1. Acesse <https://vercel.com>, entre com o GitHub e clique em **Add New > Project**.
 2. Importe o repositório `ResenhaDosPrimos`. A Vercel detecta o Next.js sozinha.
-3. Em **Environment Variables**, cadastre as 5 variáveis (as mesmas de [`.env.example`](.env.example)):
-   `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `ADMIN_PASSWORD_HASH`, `ADMIN_SESSION_SECRET`.
-4. Clique em **Deploy**. Em cerca de 1 minuto o site fica no ar em um endereço como `resenha-dos-primos.vercel.app`.
-5. Se quiser um nome mais fácil, vá em **Settings > Domains** e altere o subdomínio `.vercel.app` (gratuito) ou conecte um domínio próprio.
+3. Em **Environment Variables**, cadastre `ADMIN_PASSWORD` com a senha que você vai usar (no mínimo 8 caracteres) e marque **Sensitive**.
+4. Clique em **Deploy**. O site vai abrir com um aviso de que o banco ainda não está configurado. É normal: o próximo passo resolve.
 
-Ao mudar uma variável depois, faça um novo deploy (**Deployments > ⋯ > Redeploy**) para ela valer.
+### 2. Criar o banco de dados (Neon Postgres)
 
-### 4. Primeiros passos como administradora
+1. No projeto, abra a aba **Storage** e clique em **Create Database**.
+2. Escolha **Neon** (Serverless Postgres), aceite o plano **Free** e a região mais próxima (por exemplo *São Paulo* ou *Washington, D.C.*).
+3. Na tela seguinte, conecte o banco ao projeto, marcando os ambientes *Production* e *Preview*.
+   A Vercel cria sozinha a variável `DATABASE_URL`.
+
+Não é preciso rodar nenhum SQL: no primeiro acesso, o site cria as tabelas e os dados iniciais (os três cenários,
+o orçamento de R$ 4.085,00 + R$ 5.000,00, as datas da viagem e o link do anúncio).
+
+### 3. Criar o armazenamento de fotos (Vercel Blob)
+
+1. Ainda em **Storage**, clique em **Create Database** de novo e escolha **Blob**.
+2. Dê um nome (por exemplo `fotos-resenha`) e escolha o acesso **Public**.
+3. Conecte ao projeto. A Vercel cria sozinha a credencial do Blob (`BLOB_READ_WRITE_TOKEN`).
+
+### 4. Publicar de novo
+
+Vá em **Deployments**, clique nos **⋯** do último deploy e em **Redeploy**. As variáveis novas só valem depois disso.
+Em cerca de 1 minuto o site fica no ar em um endereço como `resenha-dos-primos.vercel.app`.
+
+- Para um nome mais fácil, vá em **Settings > Domains** e altere o subdomínio `.vercel.app` (gratuito) ou conecte um domínio próprio.
+- Em **Settings > Git**, confira se a *Production Branch* é `main`.
+
+**Trocar a senha:** altere `ADMIN_PASSWORD` em **Settings > Environment Variables** e faça um *Redeploy*. As sessões abertas com a senha antiga deixam de valer.
+
+**Opcional, guardar só o hash da senha:** com Node.js 20.9 ou mais recente, dentro da pasta do projeto, rode `npm install` e depois:
+
+```bash
+npm run hash-password -- "sua-senha"
+```
+
+Cadastre a linha `ADMIN_PASSWORD_HASH=...` que aparecer no lugar de `ADMIN_PASSWORD`.
+
+### 5. Primeiros passos como administradora
 
 1. Abra `seu-site/admin` (ou toque no cadeado no topo da tela) e entre com a senha.
 2. **A Chácara:** clique em *Editar informações* e preencha com os dados do anúncio. Envie as fotos ou cole os links das imagens.
@@ -93,6 +96,13 @@ Ao mudar uma variável depois, faça um novo deploy (**Deployments > ⋯ > Redep
 4. **Financeiro:** confira os três cenários e clique em **Tornar oficial** no escolhido.
 5. **Administração:** confirme a data do primeiro vencimento.
 6. Compartilhe o link principal no grupo da família.
+
+### Limites dos planos gratuitos
+
+Para 29 pessoas, os planos gratuitos sobram. O Neon Free oferece 0,5 GB de banco, e os dados do site ocupam poucos MB.
+No Blob, as fotos são reduzidas para no máximo 2000 px antes do envio (cerca de 300 a 600 KB cada), então centenas de fotos cabem com folga. Os limites atuais aparecem na aba **Usage** da Vercel.
+
+e o link principal no grupo da família.
 
 ### Sobre o anúncio do Airbnb
 
@@ -104,11 +114,13 @@ Campos vazios não aparecem para a família.
 
 ## Desenvolvimento local
 
+Precisa de um Postgres (local ou o próprio Neon) e, para enviar fotos, de um Blob store.
+
 ```bash
 cp .env.example .env.local
 ```
 
-Preencha o `.env.local` e rode:
+Preencha o `.env.local` (ou, com a Vercel CLI, baixe as variáveis do projeto com `vercel env pull .env.local`) e rode:
 
 ```bash
 npm run dev
@@ -134,12 +146,11 @@ src/
     finance.ts         cenários, plano de cada participante, parcelas e status
     entities.ts        campos de cada cadastro (usados no formulário e validados no servidor)
     parse-form.ts      validação dos formulários no servidor
-    auth.ts            sessão da administradora (cookie assinado)
-    data.ts            leituras do banco (somente leitura, chave pública)
-supabase/
-  migrations/0001_schema.sql   tabelas, RLS, histórico automático do orçamento, bucket de fotos
-  seed.sql                     dados iniciais
-scripts/hash-password.ts       gera o hash da senha
+    auth.ts            senha e sessão da administradora (cookie assinado)
+    db.ts              conexão com o Postgres e criação automática das tabelas
+    schema-sql.ts      tabelas, gatilhos (histórico do orçamento) e dados iniciais
+    data.ts            leituras do banco
+scripts/hash-password.ts       gera o hash da senha (opcional)
 ```
 
 ### Tabelas

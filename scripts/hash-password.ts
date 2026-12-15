@@ -1,9 +1,8 @@
 /**
- * Gera o hash da senha administrativa.
- * Uso:  npm run hash-password -- "sua-senha-forte"
- * Copie o resultado para a variável de ambiente ADMIN_PASSWORD_HASH.
+ * Opcional: gera um hash da senha administrativa, para quem preferir não guardar
+ * a senha em texto na Vercel. Uso:  npm run hash-password -- "sua-senha-forte"
+ * Cadastre o resultado em ADMIN_PASSWORD_HASH (no lugar de ADMIN_PASSWORD).
  */
-import { randomBytes } from "node:crypto";
 import { hashPassword } from "../src/lib/password";
 
 const password = process.argv[2];
@@ -12,7 +11,5 @@ if (!password || password.length < 8) {
   process.exit(1);
 }
 hashPassword(password).then((hash) => {
-  console.log("\nADMIN_PASSWORD_HASH=" + hash);
-  console.log("ADMIN_SESSION_SECRET=" + randomBytes(32).toString("base64url"));
-  console.log("\nCopie as duas linhas acima para as variáveis de ambiente (.env.local e Vercel).\n");
+  console.log("\nADMIN_PASSWORD_HASH=" + hash + "\n");
 });

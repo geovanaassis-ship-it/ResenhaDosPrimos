@@ -20,7 +20,7 @@ export default async function AdminPage() {
         <PageHeader title="Área da administradora" intro="Somente a organização pode editar. A família pode ver tudo sem precisar entrar." />
         {!isAuthConfigured() ? (
           <p className="mb-4 rounded-xl bg-warn-soft px-3 py-2 text-sm text-warn">
-            A senha ainda não foi configurada no servidor. Siga o passo “Senha administrativa” do README.
+            A senha ainda não foi configurada no servidor. Cadastre a variável ADMIN_PASSWORD na Vercel (veja o README).
           </p>
         ) : null}
         <div className="card">
