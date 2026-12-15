@@ -41,7 +41,7 @@ let schemaReady: Promise<void> | null = null;
 
 /**
  * Cria as tabelas e os dados iniciais na primeira vez que o site é acessado.
- * Usa um "advisory lock" para que duas instâncias não façam isso ao mesmo tempo.
+ * Usa um "advisory lock" de transação para que duas instâncias não façam isso ao mesmo tempo.
  */
 export function ensureSchema(): Promise<void> {
   if (!schemaReady) {
@@ -50,19 +50,19 @@ export function ensureSchema(): Promise<void> {
       try {
         const { rows } = await client.query<{ ok: string | null }>("select to_regclass('public.trip_settings')::text as ok");
         if (rows[0]?.ok) return;
-        await client.query("select pg_advisory_lock(727001)");
+        // Trava válida só durante a transação: funciona também com o pooler do Neon.
+        await client.query("begin");
         try {
+          await client.query("select pg_advisory_xact_lock(727001)");
           const again = await client.query<{ ok: string | null }>("select to_regclass('public.trip_settings')::text as ok");
-          if (again.rows[0]?.ok) return;
-          await client.query("begin");
-          await client.query(SCHEMA_SQL);
-          await client.query(SEED_SQL);
+          if (!again.rows[0]?.ok) {
+            await client.query(SCHEMA_SQL);
+            await client.query(SEED_SQL);
+          }
           await client.query("commit");
         } catch (e) {
           await client.query("rollback").catch(() => {});
           throw e;
-        } finally {
-          await client.query("select pg_advisory_unlock(727001)");
         }
       } finally {
         client.release();
